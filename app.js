@@ -405,8 +405,10 @@
   // 館内QR：?here=<入口ID> を入口に解決する（知らないIDは null）
   function hereFrom(search) {
     var id; try { id = new URLSearchParams(search || '').get('here'); } catch (e) { return null; }
-    return id && Object.prototype.hasOwnProperty.call(startById,id) ? id : null;
+    return id && (Object.prototype.hasOwnProperty.call(startById,id) || HERE_SPOTS[id]) ? id : null;
   }
+  // 館内QRに使う入口以外の目印（インフォメーション・トイレ・銀行ATM）。店の前の位置から出発できる
+  var HERE_SPOTS = {}; ['s60','s61','s62','s63','s64','s120','s121','s122','s13'].forEach(function (i) { if (storeById[i]) HERE_SPOTS[i] = 1; });
 
   var Nav = { M: M, stores: stores, storeById: storeById, search: search, route: route, cards: cards, starts: starts, lifts: lifts, norm: norm,
     startById: startById, routeFromPoint: routeFromPoint, pointOf: pointOf, legOf: legOf, courseLegs: courseLegs, courseOrder: courseOrder, floorMoves: floorMoves, hereFrom: hereFrom, whereFrom: whereFrom, faceOf: faceOf, faceTurnWord: faceTurnWord, CELL: CELL,
@@ -425,6 +427,7 @@
       ) ||
       !pointOf(v.from) ||
       (!startById[v.from] &&
+        !HERE_SPOTS[v.from] &&
         (!storeById[v.from].polys.length || storeById[v.from].east))
     )
       return null;
@@ -667,6 +670,7 @@
     var fq = remembered && remembered.from;
     if (
       startById[fq] ||
+      HERE_SPOTS[fq] ||
       (storeById[fq] && !storeById[fq].east && storeById[fq].polys.length)
     )
       state.from = fq;
