@@ -405,7 +405,7 @@
   // 館内QR：?here=<入口ID> を入口に解決する（知らないIDは null）
   function hereFrom(search) {
     var id; try { id = new URLSearchParams(search || '').get('here'); } catch (e) { return null; }
-    return id && (Object.prototype.hasOwnProperty.call(startById,id) || HERE_SPOTS[id]) ? id : null;
+    return id && (Object.prototype.hasOwnProperty.call(startById,id) || Object.prototype.hasOwnProperty.call(HERE_SPOTS,id)) ? id : null;
   }
   // 館内QRに使う入口以外の目印（インフォメーション・トイレ・銀行ATM）。店の前の位置から出発できる
   var HERE_SPOTS = {}; ['s60','s61','s62','s63','s64','s120','s121','s122','s13'].forEach(function (i) { if (storeById[i]) HERE_SPOTS[i] = 1; });
@@ -460,6 +460,12 @@
           ? Number(q.get("face"))
           : null,
     });
+    // 「戻る」で開いた時は、URLに残った古い出発点より、後から更新した現在地を使う
+    var nav = window.performance && performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+    if (nav && nav.type === 'back_forward') {
+      try { v = validLocation(JSON.parse(sessionStorage.getItem(locationKey))); } catch (e) {}
+      if (v) return v;
+    }
     if (v) return saveLocation(v);
     try {
       v = validLocation(JSON.parse(sessionStorage.getItem(locationKey)));
@@ -543,6 +549,7 @@
         ')"/>';
     return t + "</svg>";
   };
+  var QR_ICON = Nav.QR_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v3M14 20h3M20 20h1"/></svg>';
   Nav.mountLocation = function (host, onChange, edit) {
     var val = Nav.location.get();
     function esc(t) {
@@ -570,9 +577,10 @@
           (val.face != null ? "（向きも設定済み）" : "") +
           "</p>"
         : "") +
+      (window.QRScan ? '<button type="button" class="qr-btn" data-qr>' + QR_ICON + (val ? 'QRで更新する' : '館内のQRを読む') + '</button>' : '') +
       (!edit
         ? '<button type="button" class="link" data-edit>' +
-          (val ? "場所・向きを更新する" : "現在地を選ぶ") +
+          (val ? "場所・向きを更新する" : "入口・お店から選ぶ") +
           "</button>"
         : "") +
       (edit
@@ -587,10 +595,13 @@
             })
             .join("") +
           '</div></section><section class="location-method"><h3>見えているお店から探す</h3><p class="here-ex">例：スタバが左に見える</p>' +
-          '<div class="here-row"><input aria-label="近くのお店と見える向き" placeholder="例：スタバが左"><button type="button" class="here-go" data-go>場所を出す</button></div><p class="here-msg" role="status"></p><div data-confirm></div></section>' +
-          '<p class="here-ex location-qr">サンパーク館内にQRコードを設置すると、読み取るだけで現在地を設定できます。</p>'
+          '<div class="here-row"><input aria-label="近くのお店と見える向き" placeholder="例：スタバが左"><button type="button" class="here-go" data-go>場所を出す</button></div><p class="here-msg" role="status"></p><div data-confirm></div></section>'
         : "") +
       "</section>";
+    var qrButton = host.querySelector('[data-qr]');
+    if (qrButton) qrButton.onclick = function () {
+      window.QRScan.open(function (id) { commit({ from: id, face: null }); }, function () { Nav.mountLocation(host, onChange, true); });
+    };
     var editButton = host.querySelector("[data-edit]");
     if (editButton)
       editButton.onclick = function () {
@@ -909,8 +920,9 @@
       '<div class="opts"><p class="from-now">出発：<b>' +
       esc(sp.label) +
       "</b>" +
-      '　<button class="link" id="change-from">いまどこ？</button>' +
       "</p>" +
+      '<div class="now-row">' + (window.QRScan ? '<button type="button" class="qr-btn" id="qr-from">' + Nav.QR_ICON + 'QRで現在地を更新</button>' : '') +
+      '<button class="link" id="change-from">入口・お店から選ぶ</button></div>' +
       '<details class="route-details"><summary>案内の設定</summary><div class="seg-wrap" role="group" aria-label="道の選び方"><button class="seg' +
       (state.stepFree ? "" : " on") +
       '" data-sf="0">ふつう</button>' +
@@ -1020,6 +1032,11 @@
         writeUrl();
         compute();
         render();
+      });
+    if ($("qr-from"))
+      $("qr-from").addEventListener("click", function () {
+        window.QRScan.open(function (id) { moveTo(Nav.location.set({ from: id, face: null })); },
+          function () { state.locating = true; render(); });
       });
     if ($("change-from"))
       $("change-from").addEventListener("click", function () {
@@ -1253,6 +1270,19 @@
     bindDestHead();
   }
 
+  // 現在地だけを入れ替え、行き先・コース・車いすの設定は残して道順を出し直す
+  function moveTo(v) {
+    if (!v) return;
+    if (!state.baseFrom || state.cl === 0) state.baseFrom = v.from;
+    state.from = v.from;
+    state.face = v.face;
+    state.originLeg = state.cl;
+    state.locating = false;
+    writeUrl();
+    compute();
+    render();
+    window.scrollTo(0, 0);
+  }
   function render() {
     if (
       state.locating ||
@@ -1271,16 +1301,7 @@
         };
       Nav.mountLocation(
         $("current-location"),
-        function (v) {
-          if(!state.baseFrom || state.cl===0)state.baseFrom=v.from;
-          state.from = v.from;
-          state.face = v.face;
-          state.originLeg = state.cl;
-          state.locating = false;
-          writeUrl();
-          compute();
-          render();
-        },
+        moveTo,
         true,
       );
       bindDestHead();
@@ -1319,6 +1340,12 @@
       }
     });
     render();
+    // 最初の画面で現在地を更新してから「戻る」で来た時、その場所から道順を出し直す
+    window.addEventListener('pageshow', function (e) {
+      if (!e.persisted) return;
+      var v = Nav.location.refresh();
+      if (v && (v.from !== state.from || v.face !== state.face)) moveTo(v);
+    });
   }
   if (document.readyState === "loading")
     document.addEventListener("DOMContentLoaded", init);
