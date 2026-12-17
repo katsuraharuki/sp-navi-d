@@ -4,7 +4,7 @@
   'use strict';
   var JSQR = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js',
     JSQR_SRI = 'sha256-vEDIoVGWI2sjFNsIVvcsoLSZgM1UE7jIUqc0n1/uCFk=',
-    PATHS = ['/sunpark-navi/', '/sp-navi-d/'], HOST = 'katsuraharuki.github.io';
+    PATHS = ['/sp-navi-d/'], HOST = 'katsuraharuki.github.io';
   var N = window.Nav, lib = null, detector = null, session = null;
 
   // QRの中身 → { id } か { error }。ほかの館のナビも同じ入口IDを使うので、この館のURLだけ受け付ける
